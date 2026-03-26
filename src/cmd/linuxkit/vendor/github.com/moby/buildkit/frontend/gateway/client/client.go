@@ -6,6 +6,7 @@ import (
 	"syscall"
 
 	"github.com/moby/buildkit/client/llb"
+	"github.com/moby/buildkit/client/llb/sourceresolver"
 	"github.com/moby/buildkit/solver/pb"
 	"github.com/moby/buildkit/solver/result"
 	spb "github.com/moby/buildkit/sourcepolicy/pb"
@@ -26,8 +27,9 @@ func NewResult() *Result {
 }
 
 type Client interface {
+	sourceresolver.MetaResolver
 	Solve(ctx context.Context, req SolveRequest) (*Result, error)
-	ResolveImageConfig(ctx context.Context, ref string, opt llb.ResolveImageConfigOpt) (digest.Digest, []byte, error)
+	ResolveImageConfig(ctx context.Context, ref string, opt sourceresolver.Opt) (string, digest.Digest, []byte, error)
 	BuildOpts() BuildOpts
 	Inputs(ctx context.Context) (map[string]llb.State, error)
 	NewContainer(ctx context.Context, req NewContainerRequest) (Container, error)
@@ -38,6 +40,7 @@ type Client interface {
 // new container, without defining the initial process.
 type NewContainerRequest struct {
 	Mounts      []Mount
+	Hostname    string
 	NetMode     pb.NetMode
 	ExtraHosts  []*pb.HostIP
 	Platform    *pb.Platform
@@ -63,6 +66,9 @@ type Mount struct {
 type Container interface {
 	Start(context.Context, StartRequest) (ContainerProcess, error)
 	Release(context.Context) error
+	ReadFile(ctx context.Context, req ReadContainerRequest) ([]byte, error)
+	StatFile(ctx context.Context, req StatContainerRequest) (*fstypes.Stat, error)
+	ReadDir(ctx context.Context, req ReadDirContainerRequest) ([]*fstypes.Stat, error)
 }
 
 // StartRequest encapsulates the arguments to define a process within a
@@ -70,6 +76,7 @@ type Container interface {
 type StartRequest struct {
 	Args           []string
 	Env            []string
+	SecretEnv      []*pb.SecretEnv
 	User           string
 	Cwd            string
 	Tty            bool
@@ -107,6 +114,11 @@ type ReadRequest struct {
 	Range    *FileRange
 }
 
+type ReadContainerRequest struct {
+	ReadRequest
+	MountIndex int
+}
+
 type FileRange struct {
 	Offset int
 	Length int
@@ -117,8 +129,18 @@ type ReadDirRequest struct {
 	IncludePattern string
 }
 
+type ReadDirContainerRequest struct {
+	ReadDirRequest
+	MountIndex int
+}
+
 type StatRequest struct {
 	Path string
+}
+
+type StatContainerRequest struct {
+	StatRequest
+	MountIndex int
 }
 
 // SolveRequest is same as frontend.SolveRequest but avoiding dependency
